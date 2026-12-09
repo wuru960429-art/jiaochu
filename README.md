@@ -27,6 +27,22 @@ node jiaochu.mjs 你的文件.txt
 
 ---
 
+## 接进 GitHub Actions（一行）
+
+```yaml
+- uses: wuru960429-art/jiaochu@main
+  with:
+    path: dist/                          # 文件或目录，目录会遍历
+    codenames: "ProjectFalcon,ProjectIce" # 可选：内部代号
+    repos: "acme-corp/internal-api"       # 可选：私有仓库名
+```
+
+不通过 → workflow 变红，并指出是哪个文件的第几行。仓库里 `.github/workflows/selftest.yml` 就是它自己的自测：一个干净文件必须过，一个泄漏文件必须红。
+
+前置条件：runner 上要有 `node`（`ubuntu-latest` 自带）。
+
+---
+
 ## 它会报什么
 
 真实样例（`test/` 目录里有原文件）：
