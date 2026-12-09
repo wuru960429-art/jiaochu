@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 「交出去之前」v0.1 —— 发出去之前替你过一遍
+// 「交出去之前」v0.2 —— 发出去之前替你过一遍
 // 用法：
 //   node jiaochu.mjs <文件>            检查一个文件
 //   node jiaochu.mjs <目录>            遍历目录里所有文本文件逐个检查
@@ -15,7 +15,7 @@ import path from 'node:path';
 
 // ---------- 帮助 ----------
 function printHelp() {
-  console.log(`「交出去之前」v0.1 —— 发出去之前替你过一遍
+  console.log(`「交出去之前」v0.2 —— 发出去之前替你过一遍
 
 用法：
   node jiaochu.mjs <文件>            检查一个文件
@@ -184,7 +184,7 @@ function analyze(text) {
 
 // ---------- 输出单份结果：返回是否通过 ----------
 function printResult(label, lines, issues, hints) {
-  console.log(`「交出去之前」检查条 v0.1`);
+  console.log(`「交出去之前」检查条 v0.2`);
   console.log(`输入：${label}（${lines.length} 行）`);
   console.log('─'.repeat(48));
 
