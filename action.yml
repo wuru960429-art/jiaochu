@@ -1,0 +1,50 @@
+name: '交出去之前 / jiaochu'
+description: '交付前检查：本机路径、密钥、私钥、JWT、内部代号、私有仓库名，以及「已跑过/已验证」但无留痕的断言'
+author: 'wuru960429-art'
+branding:
+  icon: 'shield'
+  color: 'orange'
+
+inputs:
+  path:
+    description: '要检查的文件或目录（目录会遍历其中所有文件）'
+    required: true
+  codenames:
+    description: '内部代号，逗号分隔，例如 "ProjectFalcon,ProjectIce"'
+    required: false
+    default: ''
+  repos:
+    description: '私有仓库名，逗号分隔，例如 "acme-corp/internal-api"'
+    required: false
+    default: ''
+
+runs:
+  using: 'composite'
+  steps:
+    - name: check
+      shell: bash
+      env:
+        JIAOCHU_CODENAMES: ${{ inputs.codenames }}
+        JIAOCHU_REPOS: ${{ inputs.repos }}
+        JIAOCHU_TARGET: ${{ inputs.path }}
+      run: |
+        set -uo pipefail
+        status=0
+        found=0
+        while IFS= read -r f; do
+          [ -z "$f" ] && continue
+          found=1
+          echo "::group::jiaochu · $f"
+          if node "${{ github.action_path }}/jiaochu.mjs" "$f"; then
+            echo "::endgroup::"
+          else
+            echo "::error file=$f::jiaochu 未通过"
+            echo "::endgroup::"
+            status=1
+          fi
+        done < <(find $JIAOCHU_TARGET -type f 2>/dev/null || true)
+        if [ "$found" -eq 0 ]; then
+          echo "::error::没有找到要检查的文件：$JIAOCHU_TARGET"
+          exit 2
+        fi
+        exit $status
