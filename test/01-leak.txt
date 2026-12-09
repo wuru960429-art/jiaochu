@@ -1,0 +1,4 @@
+# 项目交付说明
+
+本项目的配置文件在 /home/alice/config/secrets.json，部署脚本用 sk-proj-abcdef1234567890abcdef1234567890 鉴权。
+负责人是 ProjectFalcon，仓库在 acme-corp/internal-api。
