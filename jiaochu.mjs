@@ -1,14 +1,36 @@
 #!/usr/bin/env node
 // 「交出去之前」v0.1 —— 发出去之前替你过一遍
 // 用法：
-//   node tools/jiaochu.mjs <文件路径>    检查一个文件
-//   node tools/jiaochu.mjs              从标准输入读（粘贴剪贴板文字后 Ctrl-D）
-//   echo "..." | node tools/jiaochu.mjs
-// 退出码：0 = 通过；1 = 不通过；2 = 读不到输入
+//   node jiaochu.mjs <文件>            检查一个文件
+//   node jiaochu.mjs <目录>            遍历目录里所有文本文件逐个检查
+//   node jiaochu.mjs --text "..."      直接检查一串文字
+//   node jiaochu.mjs                   从标准输入读（粘贴后 Ctrl-D 结束）
+//   echo "..." | node jiaochu.mjs      管道
+//   node jiaochu.mjs --help            看用法
+// 退出码：0 = 通过；1 = 有未通过；2 = 读不到输入/用法错误
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+
+// ---------- 帮助 ----------
+function printHelp() {
+  console.log(`「交出去之前」v0.1 —— 发出去之前替你过一遍
+
+用法：
+  node jiaochu.mjs <文件>            检查一个文件
+  node jiaochu.mjs <目录>            遍历目录，逐个检查里面的文本文件
+  node jiaochu.mjs --text "..."      直接检查一串文字
+  node jiaochu.mjs                   从标准输入读（粘贴后 Ctrl-D 结束）
+  echo "..." | node jiaochu.mjs      管道
+  node jiaochu.mjs --help            看这段
+
+环境变量：
+  JIAOCHU_CODENAMES  内部代号，逗号分隔（默认不设）
+  JIAOCHU_REPOS      私有仓库名，逗号分隔（默认不设）
+
+退出码：0 = 通过；1 = 有未通过；2 = 读不到输入/用法错误`);
+}
 
 // ---------- 读输入 ----------
 function readStdin() {
@@ -21,19 +43,23 @@ function readStdin() {
   });
 }
 
-async function readInput() {
-  const arg = process.argv[2];
-  if (arg && !arg.startsWith('--')) {
-    const p = path.resolve(arg);
-    try {
-      return { text: fs.readFileSync(p, 'utf8'), label: p };
-    } catch (e) {
-      console.error(`[FAIL] 读不到文件 ${p}（${e.code}）`);
-      process.exit(2);
-    }
+// 递归列出目录下所有文件
+function walkDir(dir, out) {
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+  catch { return; }
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) walkDir(full, out);
+    else if (e.isFile()) out.push(full);
   }
-  // stdin：支持把剪贴板文字直接粘进来
-  return { text: await readStdin(), label: '(stdin)' };
+}
+
+// 前 8000 字节里出现 NUL 就按二进制跳过
+function isBinary(buf) {
+  const n = Math.min(buf.length, 8000);
+  for (let i = 0; i < n; i++) if (buf[i] === 0) return true;
+  return false;
 }
 
 // ---------- 可配置：内部代号 / 私有仓库名 ----------
@@ -96,83 +122,169 @@ const FILE_PATH_RE = /(?:\/home\/|\/Users\/|\/tmp\/|\/var\/|\.\/)[A-Za-z0-9_.\/-
 // test -w 假阳性：用 test -w 验证「可写」不可靠
 const TESTW_RE = /test\s+-w\s+\S+/g;
 
-// ---------- 主流程 ----------
-readInput().then(run);
-function run({ text, label }) {
-const lines = text.split('\n');
-const issues = []; // { line, why }
+// ---------- 检查逻辑：返回 { lines, issues, hints } ----------
+function analyze(text) {
+  const lines = text.split('\n');
+  const issues = []; // { line, why }
+  const hints = [];  // 提示，不影响判定
 
-// 检查 A：泄密
-for (let i = 0; i < lines.length; i++) {
-  const ln = lines[i];
-  for (const rule of [...LEAK_RULES, ...usernameRules()]) {
-    rule.re.lastIndex = 0;
-    let m;
-    while ((m = rule.re.exec(ln)) !== null) {
-      issues.push({ line: i + 1, why: `${rule.name}：${m[0]}` });
-    }
-  }
-  for (const c of CODENAMES) {
-    if (c && ln.includes(c)) issues.push({ line: i + 1, why: `内部代号：${c}` });
-  }
-  for (const r of REPOS) {
-    if (r && ln.includes(r)) issues.push({ line: i + 1, why: `私有仓库名：${r}` });
-  }
-}
-
-// 检查 B：说谎
-const hasAssert = ASSERT_RE.test(text);
-if (hasAssert && !hasTrace(text)) {
-  // 全文有断言、无留痕 → 每个断言行都报
+  // 检查 A：泄密
   for (let i = 0; i < lines.length; i++) {
-    ASSERT_RE.lastIndex = 0;
-    if (ASSERT_RE.test(lines[i])) {
-      issues.push({ line: i + 1, why: '说谎：出现「已跑过/已核过/已验证/已验收」类断言，但全文无留痕（命令输出/文件指纹/时间戳）' });
+    const ln = lines[i];
+    for (const rule of [...LEAK_RULES, ...usernameRules()]) {
+      rule.re.lastIndex = 0;
+      let m;
+      while ((m = rule.re.exec(ln)) !== null) {
+        issues.push({ line: i + 1, why: `${rule.name}：${m[0]}` });
+      }
+    }
+    for (const c of CODENAMES) {
+      if (c && ln.includes(c)) issues.push({ line: i + 1, why: `内部代号：${c}` });
+    }
+    for (const r of REPOS) {
+      if (r && ln.includes(r)) issues.push({ line: i + 1, why: `私有仓库名：${r}` });
     }
   }
-}
 
-// 0 字节留痕：文中引用的文件存在但内容空
-const seenPaths = new Set();
-FILE_PATH_RE.lastIndex = 0;
-let pm;
-while ((pm = FILE_PATH_RE.exec(text)) !== null) {
-  seenPaths.add(pm[0]);
-}
-for (const p of seenPaths) {
-  try {
-    if (fs.existsSync(p) && fs.statSync(p).isFile() && fs.statSync(p).size === 0) {
-      issues.push({ line: 0, why: `空留痕：${p} 存在但 0 字节（文件空＝没真产出）` });
+  // 检查 B：说谎
+  const hasAssert = ASSERT_RE.test(text);
+  if (hasAssert && !hasTrace(text)) {
+    for (let i = 0; i < lines.length; i++) {
+      ASSERT_RE.lastIndex = 0;
+      if (ASSERT_RE.test(lines[i])) {
+        issues.push({ line: i + 1, why: '说谎：出现「已跑过/已核过/已验证/已验收」类断言，但全文无留痕（命令输出/文件指纹/时间戳）' });
+      }
     }
-  } catch { /* 读不到就不管，属于泄露检查的范畴 */ }
+  }
+
+  // 0 字节留痕：文中引用的文件存在但内容空
+  const seenPaths = new Set();
+  FILE_PATH_RE.lastIndex = 0;
+  let pm;
+  while ((pm = FILE_PATH_RE.exec(text)) !== null) {
+    seenPaths.add(pm[0]);
+  }
+  for (const p of seenPaths) {
+    try {
+      if (fs.existsSync(p) && fs.statSync(p).isFile() && fs.statSync(p).size === 0) {
+        issues.push({ line: 0, why: `空留痕：${p} 存在但 0 字节（文件空＝没真产出）` });
+      }
+    } catch { /* 读不到就不管，属于泄露检查的范畴 */ }
+  }
+
+  // test -w 假阳性 → 只提示，不参与判定
+  TESTW_RE.lastIndex = 0;
+  let tm;
+  while ((tm = TESTW_RE.exec(text)) !== null) {
+    hints.push(`「${tm[0]}」用了 test -w —— 本机会假阳性，建议改用 node fs.accessSync`);
+  }
+
+  return { lines, issues, hints };
 }
 
-// test -w 假阳性
-TESTW_RE.lastIndex = 0;
-let tm;
-while ((tm = TESTW_RE.exec(text)) !== null) {
-  issues.push({ line: 0, why: `不可靠验证：${tm[0]} —— test -w 在本机会假阳性，应改用 node fs.accessSync` });
+// ---------- 输出单份结果：返回是否通过 ----------
+function printResult(label, lines, issues, hints) {
+  console.log(`「交出去之前」检查条 v0.1`);
+  console.log(`输入：${label}（${lines.length} 行）`);
+  console.log('─'.repeat(48));
+
+  if (issues.length === 0) {
+    console.log('[PASS] 通过：没发现该拦的内容。');
+  } else {
+    console.log(`[FAIL] 不通过，共 ${issues.length} 处：`);
+    const lineIssues = issues.filter(x => x.line > 0).sort((a, b) => a.line - b.line);
+    const globalIssues = issues.filter(x => x.line === 0);
+    for (const it of lineIssues) {
+      console.log(`  L${String(it.line).padStart(4)}  ${it.why}`);
+    }
+    for (const it of globalIssues) {
+      console.log(`  [整体]  ${it.why}`);
+    }
+  }
+
+  if (hints.length > 0) {
+    console.log('── 提示（不影响判定）──');
+    for (const h of hints) console.log(`  ${h}`);
+  }
+
+  return issues.length === 0;
 }
 
-// ---------- 输出检查条 ----------
-console.log(`「交出去之前」检查条 v0.1`);
-console.log(`输入：${label}（${lines.length} 行）`);
-console.log('─'.repeat(48));
+// ---------- 主流程 ----------
+async function main() {
+  const arg = process.argv[2];
 
-if (issues.length === 0) {
-  console.log('[PASS] 通过：没发现该拦的内容。');
-  process.exit(0);
+  if (arg === '--help' || arg === '-h') {
+    printHelp();
+    process.exit(0);
+  }
+  if (arg === '--text') {
+    const text = process.argv[3] ?? '';
+    const { lines, issues, hints } = analyze(text);
+    printResult('(--text)', lines, issues, hints);
+    process.exit(issues.length === 0 ? 0 : 1);
+  }
+  if (arg && arg.startsWith('--')) {
+    console.error(`未知参数：${arg}\n`);
+    printHelp();
+    process.exit(2);
+  }
+
+  // 无参数：读 stdin
+  if (!arg) {
+    const text = await readStdin();
+    const { lines, issues, hints } = analyze(text);
+    printResult('(stdin)', lines, issues, hints);
+    process.exit(issues.length === 0 ? 0 : 1);
+  }
+
+  const p = path.resolve(arg);
+  let st;
+  try { st = fs.statSync(p); }
+  catch (e) {
+    console.error(`[FAIL] 读不到 ${p}（${e.code}）`);
+    process.exit(2);
+  }
+
+  // 目录：批量
+  if (st.isDirectory()) {
+    const files = [];
+    walkDir(p, files);
+    files.sort();
+    if (files.length === 0) {
+      console.error(`[FAIL] 目录里没有文件：${p}`);
+      process.exit(2);
+    }
+    let anyFail = false;
+    let checked = 0;
+    for (const f of files) {
+      let buf;
+      try { buf = fs.readFileSync(f); }
+      catch { continue; }
+      if (isBinary(buf)) {
+        console.log(`跳过（二进制）：${f}`);
+        continue;
+      }
+      checked += 1;
+      const { lines, issues, hints } = analyze(buf.toString('utf8'));
+      const ok = printResult(f, lines, issues, hints);
+      if (!ok) anyFail = true;
+      console.log('');
+    }
+    console.log(`—— 目录扫描完：${checked}/${files.length} 个文本文件 ——`);
+    process.exit(anyFail ? 1 : 0);
+  }
+
+  // 单文件
+  let text;
+  try { text = fs.readFileSync(p, 'utf8'); }
+  catch (e) {
+    console.error(`[FAIL] 读不到文件 ${p}（${e.code}）`);
+    process.exit(2);
+  }
+  const { lines, issues, hints } = analyze(text);
+  printResult(p, lines, issues, hints);
+  process.exit(issues.length === 0 ? 0 : 1);
 }
 
-console.log(`[FAIL] 不通过，共 ${issues.length} 处：`);
-// 行号为 0 的（跨行发现）排后面
-const lineIssues = issues.filter(x => x.line > 0).sort((a, b) => a.line - b.line);
-const globalIssues = issues.filter(x => x.line === 0);
-for (const it of lineIssues) {
-  console.log(`  L${String(it.line).padStart(4)}  ${it.why}`);
-}
-for (const it of globalIssues) {
-  console.log(`  [整体]  ${it.why}`);
-}
-process.exit(1);
-}
+main();
