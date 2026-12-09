@@ -1,0 +1,7 @@
+# 交出去之前（jiaochu）
+
+> AI 说「做完了」——发出去之前，先过一遍，看它是不是真做了。单文件、零依赖，一条 `node` 命令。
+
+- [README](https://github.com/wuru960429-art/jiaochu#readme)：完整说明、30 秒上手、两类检查
+- [jiaochu.mjs](https://raw.githubusercontent.com/wuru960429-art/jiaochu/main/jiaochu.mjs)：检查器本体，单文件零依赖
+- [公开帖](https://github.com/wuru960429-art/jiaochu/issues/1)：反馈与讨论
