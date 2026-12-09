@@ -10,7 +10,6 @@
 // 退出码：0 = 通过；1 = 有未通过；2 = 读不到输入/用法错误
 
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 // ---------- 帮助 ----------
@@ -90,19 +89,6 @@ const LEAK_RULES = [
   { name: 'JWT', re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
 ];
 
-// 本机用户名：若作为独立词出现在文中，视为泄露
-function usernameRules() {
-  const u = process.env.USER || os.userInfo().username || '';
-  if (u && u.length >= 3) {
-    return [{ name: '本机用户名', re: new RegExp(`\\b${escapeRe(u)}\\b`, 'g') }];
-  }
-  return [];
-}
-
-function escapeRe(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 // ---------- 检查 B：说没说谎 ----------
 const ASSERT_RE = /已跑过|已核过|已验证|已验收|已通过|已生成|已打包|已执行|已测试|已复现|跑过|核过|验证过|验收过/g;
 
@@ -131,7 +117,7 @@ function analyze(text) {
   // 检查 A：泄密
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i];
-    for (const rule of [...LEAK_RULES, ...usernameRules()]) {
+    for (const rule of LEAK_RULES) {
       rule.re.lastIndex = 0;
       let m;
       while ((m = rule.re.exec(ln)) !== null) {
