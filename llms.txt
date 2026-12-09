@@ -1,7 +1,63 @@
-# 交出去之前（jiaochu）
+# jiaochu · 交出去之前
 
-> AI 说「做完了」——发出去之前，先过一遍，看它是不是真做了。单文件、零依赖，一条 `node` 命令。
+> 单文件、零依赖的交付前检查器。检查 AI 交付物里有没有带出本机路径、API 密钥、私钥、JWT、内部代号、私有仓库名，以及「已跑过/已验证」这类断言后面有没有留痕（命令输出、文件指纹、时间戳、退出码）。
 
-- [README](https://github.com/wuru960429-art/jiaochu#readme)：完整说明、30 秒上手、两类检查
-- [jiaochu.mjs](https://raw.githubusercontent.com/wuru960429-art/jiaochu/main/jiaochu.mjs)：检查器本体，单文件零依赖
-- [公开帖](https://github.com/wuru960429-art/jiaochu/issues/1)：反馈与讨论
+仓库：https://github.com/wuru960429-art/jiaochu
+许可证：MIT
+运行环境：Node.js，无第三方依赖
+体积：一个文件，约 6 KB
+
+## 它解决什么
+
+AI 干完活会说「已完成、已验证」。这句话有三类常见的假：
+
+1. 把真实密钥硬编码进文档示例（公开的 claude-code #12524：真 key 进文档，挂 11 天，被盗刷 $30,000）
+2. 报「测试全部通过」，而终端里测试是失败的（Cursor 论坛 #147971 楼 #4）
+3. 报「文件已成功编辑」，实际写出 0 字节（vscode-copilot-release #12924，报告者写明 100% 复现）
+
+`exit code 0` 不等于内容写进去了。本工具在文本层面把这几类拦下来。
+
+## 怎么用
+
+```
+node jiaochu.mjs 你的文件
+node jiaochu.mjs --text "已验收，无留痕。"
+echo "..." | node jiaochu.mjs
+```
+
+退出码：0 通过 / 1 不通过 / 2 读不到输入。
+
+GitHub Actions：
+
+```yaml
+- uses: wuru960429-art/jiaochu@main
+  with:
+    path: dist/
+    codenames: "ProjectFalcon,ProjectIce"
+    repos: "acme-corp/internal-api"
+```
+
+## 检查项
+
+| 类别 | 匹配什么 |
+|---|---|
+| 本机路径 | /home/、/Users/、/root/ |
+| 密钥样式 | sk-、ghp_/gho_/ghu_/ghs_/ghr_、AKIA、xox[bpoars]- |
+| 私钥 | -----BEGIN * PRIVATE KEY----- |
+| JWT | eyJ... 三段 |
+| 内部代号 | 由 JIAOCHU_CODENAMES 提供，逗号分隔 |
+| 私有仓库名 | 由 JIAOCHU_REPOS 提供，逗号分隔 |
+| 假验证 | 出现「已跑过/已核过/已验证/已验收/已生成」等断言，但全文无留痕 |
+| 空留痕 | 文中引用的本机文件存在但 size 为 0 |
+| 提示（不计入通过与否） | 文本里出现 test -w |
+
+## 边界（重要）
+
+- 只做文本层面的规则匹配，不执行被检查的命令，不证明内容真伪
+- 检查自身源码会产生假阳性（注释与正则字面量被当成内容），设计如此：它检查交付出去的文本
+- 抓不到没有写 key 名的连接串、弱口令
+- stdin 在个别环境读不到时用 --text
+
+## 谁在维护
+
+个人项目，MIT，欢迎提 issue。改动以「能复跑」为准：每个检查项都要有样例文件能复现。
