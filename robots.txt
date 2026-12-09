@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://wuru960429-art.github.io/jiaochu/sitemap.xml
