@@ -11,17 +11,18 @@ import os from 'node:os';
 import path from 'node:path';
 
 // ---------- 读输入 ----------
-function readInput() {
+function readStdin() {
+  return new Promise((resolve) => {
+    let data = '';
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (c) => (data += c));
+    process.stdin.on('end', () => resolve(data));
+    process.stdin.on('close', () => resolve(data));
+  });
+}
+
+async function readInput() {
   const arg = process.argv[2];
-  // 参数文字：node tools/jiaochu.mjs --text "已验收，无留痕。"
-  if (arg === '--text' || arg === '-t') {
-    const t = process.argv.slice(3).join(' ');
-    if (t.trim() === '') {
-      console.error('[FAIL] --text 后面没有文字');
-      process.exit(2);
-    }
-    return { text: t, label: '(参数文字)' };
-  }
   if (arg && !arg.startsWith('--')) {
     const p = path.resolve(arg);
     try {
@@ -31,15 +32,12 @@ function readInput() {
       process.exit(2);
     }
   }
-  // stdin：在常规 Linux/macOS 可用，支持把剪贴板文字直接粘进来
-  return { text: fs.readFileSync(0, 'utf8'), label: '(stdin)' };
+  // stdin：支持把剪贴板文字直接粘进来
+  return { text: await readStdin(), label: '(stdin)' };
 }
 
 // ---------- 可配置：内部代号 / 私有仓库名 ----------
-// 默认不设：代号和私有仓库名每家不同，由使用者自己用环境变量给。
-//   JIAOCHU_CODENAMES="项目甲,项目乙"  node jiaochu.mjs 文件
-//   JIAOCHU_REPOS="org/内部仓库,org/internal"  node jiaochu.mjs 文件
-// 逗号分隔；给 '-' 表示显式清空。
+// 默认不设：代号和私有仓库名每家不同，由使用者自己用环境变量给。逗号分隔；给 '-' 表示显式清空。
 const TEAM_CODENAMES = '';
 const TEAM_REPOS = '';
 
@@ -99,7 +97,8 @@ const FILE_PATH_RE = /(?:\/home\/|\/Users\/|\/tmp\/|\/var\/|\.\/)[A-Za-z0-9_.\/-
 const TESTW_RE = /test\s+-w\s+\S+/g;
 
 // ---------- 主流程 ----------
-const { text, label } = readInput();
+readInput().then(run);
+function run({ text, label }) {
 const lines = text.split('\n');
 const issues = []; // { line, why }
 
@@ -176,3 +175,4 @@ for (const it of globalIssues) {
   console.log(`  [整体]  ${it.why}`);
 }
 process.exit(1);
+}
