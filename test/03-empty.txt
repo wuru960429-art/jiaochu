@@ -1,0 +1,6 @@
+# 交付清单
+
+已生成 3 个页面，见附件：
+/tmp/jc_page1.html
+/tmp/jc_page2.html
+/tmp/jc_page3.html
