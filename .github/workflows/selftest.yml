@@ -1,0 +1,37 @@
+name: selftest
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  clean-must-pass:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: clean file should pass
+        uses: ./
+        with:
+          path: test/04-clean.txt
+          codenames: ProjectFalcon
+
+  leak-must-fail:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        continue-on-error: true
+        uses: ./
+        with:
+          path: test/01-leak.txt
+          codenames: ProjectFalcon
+          repos: acme-corp/internal-api
+      - name: must have failed
+        if: steps.check.outcome != 'failure'
+        run: |
+          echo "泄漏文件被放过了，检查器失效"
+          exit 1
+      - name: confirmed
+        if: steps.check.outcome == 'failure'
+        run: echo "泄漏被拦下，符合预期"
